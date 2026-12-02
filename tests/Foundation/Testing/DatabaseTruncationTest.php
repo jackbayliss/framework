@@ -57,23 +57,6 @@ class DatabaseTruncationTest extends TestCase
         $this->assertEquals(['foo', 'bar'], $truncatedTables);
     }
 
-    public function testTruncateTablesOnMySqlDeletesRowsAndResetsAutoIncrement()
-    {
-        $connection = $this->arrangeConnection($truncatedTables, [
-            ['schema' => null, 'name' => 'foo', 'schema_qualified_name' => 'foo'],
-            ['schema' => null, 'name' => 'bar', 'schema_qualified_name' => 'bar'],
-        ], connectionClass: MySqlConnection::class, statements: $statements);
-
-        $this->truncateTablesForConnection($connection, 'test');
-
-        $this->assertEquals(['foo', 'bar'], $truncatedTables);
-        $this->assertEquals([
-            'alter table `foo` auto_increment = 1',
-            'alter table `bar` auto_increment = 1',
-        ], $statements);
-        $connection->received('statement')->times(2);
-    }
-
     public function testTruncateTablesWithTablesToTruncateProperty()
     {
         $this->tablesToTruncate = ['foo', 'bar', 'qux'];
@@ -205,11 +188,40 @@ class DatabaseTruncationTest extends TestCase
         $connection->received('query')->times(2);
     }
 
+    public function testTruncateTableDeletesRowsAndResetsAutoIncrementOnMySql()
+    {
+        $connection = Double::for(MySqlConnection::class);
+        $connection->allows('isMaria')->returns(false);
+        $connection->allows('getQueryGrammar')->resolves(fn () => new MySqlGrammar($connection));
+
+        $table = Double::for(QueryBuilder::class);
+        $table->from = 'foo';
+
+        $this->truncateTable($connection, $table);
+
+        $table->received('delete');
+        $table->received('truncate')->never();
+        $connection->received('statement')->with('alter table `foo` auto_increment = 1');
+    }
+
+    public function testTruncateTableTruncatesOnMariaDb()
+    {
+        $connection = Double::for(MySqlConnection::class);
+        $connection->allows('isMaria')->returns(true);
+
+        $table = Double::for(QueryBuilder::class);
+
+        $this->truncateTable($connection, $table);
+
+        $table->received('truncate');
+        $table->received('delete')->never();
+        $connection->received('statement')->never();
+    }
+
     private function arrangeConnection(
-        ?array &$actual, array $allTables, string $prefix = '', ?string $builder = null, ?array $schemas = [], ?array $tablesWithRows = null, array $emptiedTables = [], string $connectionClass = Connection::class, ?array &$statements = null
+        ?array &$actual, array $allTables, string $prefix = '', ?string $builder = null, ?array $schemas = [], ?array $tablesWithRows = null, array $emptiedTables = []
     ): Connection {
         $actual = [];
-        $statements = [];
         $tablesWithRows ??= array_column($allTables, 'schema_qualified_name');
 
         $schema = Double::for($builder ?? Builder::class);
@@ -218,14 +230,8 @@ class DatabaseTruncationTest extends TestCase
                 : array_filter($allTables, fn ($table) => in_array($table['schema'], $schemas)));
         $schema->expects('getCurrentSchemaListing')->returns($schemas);
 
-        $connection = Double::for($connectionClass);
+        $connection = Double::for(Connection::class);
         $connection->allows('getTablePrefix')->returns($prefix);
-        $connection->allows('getQueryGrammar')->resolves(fn () => new MySqlGrammar($connection));
-        $connection->allows('statement')->resolves(function (string $sql) use (&$statements) {
-            $statements[] = $sql;
-
-            return true;
-        });
         $dispatcher = new Dispatcher;
         $connection->expects('getEventDispatcher')->returns($dispatcher);
         $connection->expects('unsetEventDispatcher');
@@ -257,11 +263,6 @@ class DatabaseTruncationTest extends TestCase
             $table->allows('exists')->returns(! in_array($tableName, $emptiedTables));
             $table->allows('truncate')->resolves(function () use (&$actual, $tableName) {
                 $actual[] = $tableName;
-            });
-            $table->allows('delete')->resolves(function () use (&$actual, $tableName) {
-                $actual[] = $tableName;
-
-                return 1;
             });
 
             return $table;

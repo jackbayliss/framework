@@ -126,12 +126,10 @@ trait DatabaseTruncation
 
     /**
      * Truncate the given table.
-     *
-     * MySQL and MariaDB recreate a table to truncate it, so deleting the few rows a test leaves behind and resetting the auto-increment is much faster.
      */
     protected function truncateTable(ConnectionInterface $connection, Builder $table): void
     {
-        if (! $connection instanceof MySqlConnection) {
+        if (! $connection instanceof MySqlConnection || $connection->isMaria()) {
             $table->truncate();
 
             return;
