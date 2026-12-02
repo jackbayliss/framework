@@ -4,6 +4,8 @@ namespace Illuminate\Foundation\Testing;
 
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\MySqlConnection;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Testing\Traits\CanConfigureMigrationCommands;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -114,12 +116,30 @@ trait DatabaseTruncation
 
                     // A previous truncation may have already emptied this table...
                     if ($table->exists()) {
-                        $table->truncate();
+                        $this->truncateTable($connection, $table);
                     }
                 });
             }));
 
         $connection->setEventDispatcher($dispatcher);
+    }
+
+    /**
+     * Truncate the given table.
+     *
+     * MySQL and MariaDB recreate a table to truncate it, so deleting the few rows a test leaves behind and resetting the auto-increment is much faster.
+     */
+    protected function truncateTable(ConnectionInterface $connection, Builder $table): void
+    {
+        if (! $connection instanceof MySqlConnection) {
+            $table->truncate();
+
+            return;
+        }
+
+        $table->delete();
+
+        $connection->statement('alter table '.$connection->getQueryGrammar()->wrapTable($table->from).' auto_increment = 1');
     }
 
     /**
