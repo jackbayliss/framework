@@ -10,6 +10,7 @@ use Illuminate\Events\CallQueuedListener;
 use Illuminate\Queue\Attributes\ReadsQueueAttributes;
 use Illuminate\Queue\Attributes\RetryFor;
 use Illuminate\Queue\Events\JobRetryRequested;
+use Illuminate\Queue\Jobs\InspectedJob;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Enumerable;
@@ -31,6 +32,7 @@ class RetryCommand extends Command
     protected $signature = 'queue:retry
                             {id?* : The ID of the failed job or "all" to retry all jobs}
                             {--queue= : Retry all of the failed jobs for the specified queue}
+                            {--class= : Retry all of the failed jobs for the specified class}
                             {--range=* : Range of job IDs (numeric) to be retried (e.g. 1-5)}';
 
     /**
@@ -92,6 +94,16 @@ class RetryCommand extends Command
     protected function getJobIds()
     {
         $ids = (array) $this->argument('id');
+
+        if ($class = $this->option('class')) {
+            $failer = $this->laravel['queue.failer'];
+
+            return array_filter($failer->ids($this->option('queue')), function ($id) use ($failer, $class) {
+                $name = InspectedJob::fromPayload($failer->find($id)->payload)->name;
+
+                return $name === $class || class_basename($name) === $class;
+            });
+        }
 
         if (count($ids) === 1 && $ids[0] === 'all') {
             $failer = $this->laravel['queue.failer'];

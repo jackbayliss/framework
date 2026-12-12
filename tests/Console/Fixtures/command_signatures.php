@@ -3919,6 +3919,17 @@ return [
                 'description' => 'Retry all of the failed jobs for the specified queue',
             ],
             [
+                'name' => 'class',
+                'shortcut' => null,
+                'negatable' => false,
+                'valueRequired' => false,
+                'valueOptional' => true,
+                'isArray' => false,
+                'acceptValue' => true,
+                'default' => null,
+                'description' => 'Retry all of the failed jobs for the specified class',
+            ],
+            [
                 'name' => 'range',
                 'shortcut' => null,
                 'negatable' => false,

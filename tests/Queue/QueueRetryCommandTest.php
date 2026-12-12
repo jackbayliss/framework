@@ -20,6 +20,7 @@ use Illuminate\Support\LazyCollection;
 use JMac\Testing\Double;
 use JMac\Testing\Integrations\PHPUnit\VerifiesDoubles;
 use JMac\Testing\Matching\Argument;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use stdClass;
@@ -116,6 +117,25 @@ class QueueRetryCommandTest extends TestCase
 
         $this->assertStringContainsString('Unable to find failed jobs for queue [emails].', $output);
         $this->assertStringContainsString('No retryable jobs found.', $output);
+    }
+
+    #[TestWith(['QueueRetryCommandTestJob'])]
+    #[TestWith([QueueRetryCommandTestJob::class])]
+    public function testRetriesJobsOfTheSpecifiedClass($class)
+    {
+        $failer = Double::for(FailedJobProviderInterface::class);
+        $queue = Double::for(QueueContract::class);
+
+        $job = $this->failedJob(id: '1', connection: 'database', queue: 'default');
+        $otherJob = $this->failedJob(id: '2', connection: 'database', queue: 'default', job: new QueueRetryCommandTestJobWithRetryUntil);
+
+        $failer->expects('ids')->with(null)->returns(['1', '2']);
+        $failer->expects('find')->times(2)->with('1')->returns($job);
+        $failer->expects('find')->with('2')->returns($otherJob);
+        $queue->expects('pushRaw')->with($this->retriedPayload(id: '1'), 'default', []);
+        $failer->expects('forget')->with(1);
+
+        $this->runRetryCommand(['--class' => $class], $failer, ['database' => $queue]);
     }
 
     public function testRetriesJobsWithinTheGivenIdRange()
