@@ -990,10 +990,7 @@ class Collection extends BaseCollection implements QueueableCollection
     }
 
     /**
-     * When a collection is being unserialized, share relationship autoloading across its models again.
-     *
-     * Each model re-enables autoloading for itself alone on wakeup, so without this, every model would load its relations separately.
-     *
+     *  Prepare the object after unserialization.
      * @return void
      */
     public function __wakeup()
