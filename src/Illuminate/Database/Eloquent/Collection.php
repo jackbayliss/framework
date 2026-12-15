@@ -988,4 +988,26 @@ class Collection extends BaseCollection implements QueueableCollection
 
         return $model->newModelQuery()->whereKey($this->modelKeys());
     }
+
+    /**
+     * When a collection is being unserialized, share relationship autoloading across its models again.
+     *
+     * Each model re-enables autoloading for itself alone on wakeup, so without this, every model would load its relations separately.
+     *
+     * @return void
+     */
+    public function __wakeup()
+    {
+        if (! Model::isAutomaticallyEagerLoadingRelationships()) {
+            return;
+        }
+
+        $callback = fn ($tuples) => $this->loadMissingRelationshipChain($tuples);
+
+        foreach ($this->items as $model) {
+            if ($model instanceof Model) {
+                $model->autoloadRelationsUsing($callback, $this);
+            }
+        }
+    }
 }
