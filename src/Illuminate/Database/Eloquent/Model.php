@@ -40,7 +40,6 @@ use ReflectionClass;
 use ReflectionMethod;
 use Stringable;
 
-use function array_key_exists;
 use function call_user_func;
 use function count;
 use function func_get_args;
@@ -456,7 +455,7 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
     {
         $table = static::resolveClassAttribute(Table::class);
 
-        $overrides = static::$classAttributes[static::class.'@overrides'] ??= static::resolveClassAttributeOverrides();
+        $overrides = static::$classAttributes[static::class]['@overrides'] ??= static::resolveClassAttributeOverrides();
 
         if ($overrides['table']) {
             $this->table = $table->name ?? null;
@@ -2761,12 +2760,24 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
     {
         $class ??= static::class;
 
-        $cacheKey = $class.'@'.$attributeClass.'@'.$property;
+        $instance = static::$classAttributes[$class][$attributeClass] ??= static::findClassAttribute($class, $attributeClass);
 
-        if (array_key_exists($cacheKey, static::$classAttributes)) {
-            return static::$classAttributes[$cacheKey];
+        if ($instance === false) {
+            return null;
         }
 
+        return $property ? $instance->{$property} : $instance;
+    }
+
+    /**
+     * Find the first instance of the given attribute on the class, its traits, or its parents.
+     *
+     * @param  class-string  $class
+     * @param  class-string  $attributeClass
+     * @return object|false
+     */
+    protected static function findClassAttribute(string $class, string $attributeClass)
+    {
         try {
             $reflection = new ReflectionClass($class);
 
@@ -2774,18 +2785,14 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
                 $attributes = $reflection->getAttributes($attributeClass);
 
                 if (count($attributes) > 0) {
-                    $instance = $attributes[0]->newInstance();
-
-                    return static::$classAttributes[$cacheKey] = $property ? $instance->{$property} : $instance;
+                    return $attributes[0]->newInstance();
                 }
 
                 foreach ($reflection->getTraits() as $trait) {
                     $attributes = $trait->getAttributes($attributeClass);
 
                     if (count($attributes) > 0) {
-                        $instance = $attributes[0]->newInstance();
-
-                        return static::$classAttributes[$cacheKey] = $property ? $instance->{$property} : $instance;
+                        return $attributes[0]->newInstance();
                     }
                 }
             } while ($reflection = $reflection->getParentClass());
@@ -2793,7 +2800,7 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
             //
         }
 
-        return static::$classAttributes[$cacheKey] = null;
+        return false;
     }
 
     /**
