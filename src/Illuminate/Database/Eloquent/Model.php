@@ -413,22 +413,30 @@ abstract class Model implements Arrayable, ArrayAccess, CanBeEscapedWhenCastToSt
 
         $uses = class_uses_recursive($class);
 
-        $conventionalBootMethods = array_map(static fn ($trait): string => 'boot'.class_basename($trait), $uses);
-        $conventionalInitMethods = array_map(static fn ($trait): string => 'initialize'.class_basename($trait), $uses);
+        $conventionalBootMethods = array_flip(array_map(static fn ($trait): string => 'boot'.class_basename($trait), $uses));
+        $conventionalInitMethods = array_flip(array_map(static fn ($trait): string => 'initialize'.class_basename($trait), $uses));
 
         foreach ((new ReflectionClass($class))->getMethods() as $method) {
-            if (! in_array($method->getName(), $booted) &&
+            $name = $method->getName();
+
+            if (! isset($conventionalBootMethods[$name]) &&
+                ! isset($conventionalInitMethods[$name]) &&
+                $method->getAttributes() === []) {
+                continue;
+            }
+
+            if (! isset($booted[$name]) &&
                 $method->isStatic() &&
-                (in_array($method->getName(), $conventionalBootMethods) ||
+                (isset($conventionalBootMethods[$name]) ||
                 $method->getAttributes(Boot::class) !== [])) {
                 $method->invoke(null);
 
-                $booted[] = $method->getName();
+                $booted[$name] = true;
             }
 
-            if (in_array($method->getName(), $conventionalInitMethods) ||
+            if (isset($conventionalInitMethods[$name]) ||
                 $method->getAttributes(Initialize::class) !== []) {
-                static::$traitInitializers[$class][] = $method->getName();
+                static::$traitInitializers[$class][] = $name;
             }
         }
 
