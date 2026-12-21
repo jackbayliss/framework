@@ -13,6 +13,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Queue\Attributes\WithoutRelations;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Tests\Integration\Queue\Fixtures\TypedPropertyCollectionTestClass;
 use Illuminate\Tests\Integration\Queue\Fixtures\TypedPropertyTestClass;
 use LogicException;
@@ -50,6 +51,16 @@ class ModelSerializationTest extends TestCase
         Schema::connection('custom')->create('users', function (Blueprint $table): void {
             $table->increments('id');
             $table->string('email');
+        });
+
+        Schema::connection('custom')->create('orders', function (Blueprint $table): void {
+            $table->increments('id');
+        });
+
+        Schema::connection('custom')->create('lines', function (Blueprint $table): void {
+            $table->increments('id');
+            $table->unsignedInteger('order_id');
+            $table->unsignedInteger('product_id');
         });
 
         Schema::create('orders', function (Blueprint $table): void {
@@ -281,6 +292,44 @@ class ModelSerializationTest extends TestCase
         $this->assertTrue($unSerialized->orders[1]->line->relationLoaded('product'));
         $this->assertTrue($unSerialized->orders[1]->relationLoaded('lines'));
         $this->assertTrue($unSerialized->orders[1]->lines->first()->relationLoaded('product'));
+    }
+
+    public function testItReloadsRelationshipsUsingTheWritePdo(): void
+    {
+        // The default connection is wrapped in a transaction, which always reads using the write PDO...
+        $order = Order::on('custom')->create();
+
+        Line::on('custom')->create(['order_id' => $order->id, 'product_id' => 1]);
+
+        $serialized = serialize(new ModelRelationSerializationTestClass($order->load('lines')));
+
+        $connection = DB::connection('custom');
+        $connection->setReadPdo($connection->getPdo());
+        $connection->enableQueryLog();
+
+        unserialize($serialized);
+
+        $this->assertSame(['write', 'write'], array_column($connection->getQueryLog(), 'readWriteType'));
+    }
+
+    public function testItReloadsRelationshipsForCollectionsUsingTheWritePdo(): void
+    {
+        // The default connection is wrapped in a transaction, which always reads using the write PDO...
+        $order1 = Order::on('custom')->create();
+        $order2 = Order::on('custom')->create();
+
+        Line::on('custom')->create(['order_id' => $order1->id, 'product_id' => 1]);
+        Line::on('custom')->create(['order_id' => $order2->id, 'product_id' => 2]);
+
+        $serialized = serialize(new CollectionRelationSerializationTestClass(Order::on('custom')->with('lines')->get()));
+
+        $connection = DB::connection('custom');
+        $connection->setReadPdo($connection->getPdo());
+        $connection->enableQueryLog();
+
+        unserialize($serialized);
+
+        $this->assertSame(['write', 'write'], array_column($connection->getQueryLog(), 'readWriteType'));
     }
 
     public function testItCanRunModelBootsAndTraitInitializations(): void
