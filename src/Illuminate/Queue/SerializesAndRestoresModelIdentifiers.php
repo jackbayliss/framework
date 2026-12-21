@@ -84,9 +84,9 @@ trait SerializesAndRestoresModelIdentifiers
                 : new EloquentCollection;
         }
 
-        $collection = $this->getQueryForModelRestoration(
-            (new $class)->setConnection($value->connection), $value->id
-        )->useWritePdo()->get();
+        $model = (new $class)->setConnection($value->connection);
+
+        $collection = $this->getQueryForModelRestoration($model, $value->id)->useWritePdo()->get();
 
         if (is_a($class, Pivot::class, true) ||
             in_array(AsPivot::class, class_uses($class))) {
@@ -97,11 +97,13 @@ trait SerializesAndRestoresModelIdentifiers
 
         $collectionClass = $collection::class;
 
-        return (new $collectionClass(
+        $collection = new $collectionClass(
             (new Collection($value->id))
                 ->map(fn ($id) => $collection[$id] ?? null)
                 ->filter()
-        ))->loadMissing($value->relations ?? []);
+        );
+
+        return $model->getConnection()->usingWritePdo(fn () => $collection->loadMissing($value->relations ?? []));
     }
 
     /**
@@ -112,9 +114,11 @@ trait SerializesAndRestoresModelIdentifiers
      */
     public function restoreModel($value)
     {
-        return $this->getQueryForModelRestoration(
+        $model = $this->getQueryForModelRestoration(
             (new ($value->getClass()))->setConnection($value->connection), $value->id
-        )->useWritePdo()->firstOrFail()->loadMissing($value->relations ?? []);
+        )->useWritePdo()->firstOrFail();
+
+        return $model->getConnection()->usingWritePdo(fn () => $model->loadMissing($value->relations ?? []));
     }
 
     /**
