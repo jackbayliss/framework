@@ -296,25 +296,20 @@ class ModelSerializationTest extends TestCase
 
     public function testItReloadsRelationshipsUsingTheWritePdo(): void
     {
-        // The default connection is wrapped in a transaction, which always reads using the write PDO...
         $order = Order::on('custom')->create();
 
         Line::on('custom')->create(['order_id' => $order->id, 'product_id' => 1]);
 
         $serialized = serialize(new ModelRelationSerializationTestClass($order->load('lines')));
 
-        $connection = DB::connection('custom');
-        $connection->setReadPdo($connection->getPdo());
-        $connection->enableQueryLog();
-
-        unserialize($serialized);
-
-        $this->assertSame(['write', 'write'], array_column($connection->getQueryLog(), 'readWriteType'));
+        $this->assertSame([
+            'select * from "orders" where "orders"."id" = ? limit 1' => 'write',
+            'select * from "lines" where "lines"."order_id" in (1)' => 'write',
+        ], $this->readWriteTypesOfQueriesOnCustomConnection(fn () => unserialize($serialized)));
     }
 
     public function testItReloadsRelationshipsForCollectionsUsingTheWritePdo(): void
     {
-        // The default connection is wrapped in a transaction, which always reads using the write PDO...
         $order1 = Order::on('custom')->create();
         $order2 = Order::on('custom')->create();
 
@@ -323,13 +318,10 @@ class ModelSerializationTest extends TestCase
 
         $serialized = serialize(new CollectionRelationSerializationTestClass(Order::on('custom')->with('lines')->get()));
 
-        $connection = DB::connection('custom');
-        $connection->setReadPdo($connection->getPdo());
-        $connection->enableQueryLog();
-
-        unserialize($serialized);
-
-        $this->assertSame(['write', 'write'], array_column($connection->getQueryLog(), 'readWriteType'));
+        $this->assertSame([
+            'select * from "orders" where "orders"."id" in (1, 2)' => 'write',
+            'select * from "lines" where "lines"."order_id" in (1, 2)' => 'write',
+        ], $this->readWriteTypesOfQueriesOnCustomConnection(fn () => unserialize($serialized)));
     }
 
     public function testItCanRunModelBootsAndTraitInitializations(): void
@@ -630,6 +622,18 @@ class ModelSerializationTest extends TestCase
 
         $this->assertInstanceOf(Collection::class, $unserialized->users);
         $this->assertTrue($unserialized->users->sole()->is($user));
+    }
+
+    protected function readWriteTypesOfQueriesOnCustomConnection(callable $callback): array
+    {
+        $connection = DB::connection('custom');
+
+        $connection->setReadPdo($connection->getPdo());
+        $connection->enableQueryLog();
+
+        $callback();
+
+        return array_column($connection->getQueryLog(), 'readWriteType', 'query');
     }
 }
 
