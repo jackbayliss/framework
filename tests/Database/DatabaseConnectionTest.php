@@ -12,6 +12,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Events\TransactionCommitting;
+use Illuminate\Database\Events\TransactionRetrying;
 use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Database\MultipleColumnsSelectedException;
 use Illuminate\Database\MySqlConnection;
@@ -445,10 +446,13 @@ class DatabaseConnectionTest extends TestCase
     {
         $pdo = $this->getMockBuilder(DatabaseConnectionTestMockPDO::class)->onlyMethods(['inTransaction', 'beginTransaction', 'commit', 'rollBack'])->getMock();
         $mock = $this->getMockConnection([], $pdo);
+        $mock->setEventDispatcher($events = m::spy(Dispatcher::class));
+
+        $exception = new DatabaseConnectionTestMockPDOException('Serialization failure', '40001');
 
         $pdo->expects($this->exactly(2))->method('beginTransaction');
         $pdo->expects($this->exactly(2))->method('commit')->willReturnOnConsecutiveCalls(
-            $this->throwException(new DatabaseConnectionTestMockPDOException('Serialization failure', '40001')),
+            $this->throwException($exception),
             true,
         );
         $pdo->method('inTransaction')->willReturn(true);
@@ -459,6 +463,14 @@ class DatabaseConnectionTest extends TestCase
         }, 2);
 
         $this->assertSame('success', $result);
+
+        $events->shouldHaveReceived('dispatch')->with(m::on(function ($event) use ($mock, $exception) {
+            return $event instanceof TransactionRetrying
+                && $event->connection === $mock
+                && $event->attempt === 1
+                && $event->maxAttempts === 2
+                && $event->exception === $exception;
+        }))->once();
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -485,6 +497,11 @@ class DatabaseConnectionTest extends TestCase
 
         $pdo = $this->getMockBuilder(DatabaseConnectionTestMockPDO::class)->onlyMethods(['inTransaction', 'beginTransaction', 'commit', 'rollBack'])->getMock();
         $mock = $this->getMockConnection([], $pdo);
+        $mock->setEventDispatcher($events = m::mock(Dispatcher::class));
+        $events->shouldReceive('dispatch')->times(3)->with(m::type(TransactionBeginning::class));
+        $events->shouldReceive('dispatch')->times(3)->with(m::type(TransactionRolledBack::class));
+        $events->shouldReceive('dispatch')->twice()->with(m::type(TransactionRetrying::class));
+
         $pdo->method('inTransaction')->willReturn(true);
         $pdo->expects($this->exactly(3))->method('beginTransaction');
         $pdo->expects($this->exactly(3))->method('rollBack');
@@ -499,6 +516,11 @@ class DatabaseConnectionTest extends TestCase
     {
         $pdo = $this->getMockBuilder(DatabaseConnectionTestMockPDO::class)->onlyMethods(['inTransaction', 'beginTransaction', 'commit', 'rollBack'])->getMock();
         $mock = $this->getMockConnection([], $pdo);
+        $mock->setEventDispatcher($events = m::mock(Dispatcher::class));
+        $events->shouldReceive('dispatch')->once()->with(m::type(TransactionBeginning::class));
+        $events->shouldReceive('dispatch')->once()->with(m::type(TransactionRolledBack::class));
+        $events->shouldNotReceive('dispatch')->with(m::type(TransactionRetrying::class));
+
         // $pdo->expects($this->once())->method('inTransaction');
         $pdo->method('inTransaction')->willReturn(true);
         $pdo->expects($this->once())->method('beginTransaction');

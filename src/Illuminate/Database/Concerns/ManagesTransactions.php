@@ -4,6 +4,7 @@ namespace Illuminate\Database\Concerns;
 
 use Closure;
 use Illuminate\Database\DeadlockException;
+use Illuminate\Database\Events\TransactionRetrying;
 use RuntimeException;
 use Throwable;
 
@@ -115,6 +116,8 @@ trait ManagesTransactions
 
         if ($this->causedByConcurrencyError($e) &&
             $currentAttempt < $maxAttempts) {
+            $this->event(new TransactionRetrying($this, $currentAttempt, $maxAttempts, $e));
+
             return;
         }
 
@@ -248,6 +251,8 @@ trait ManagesTransactions
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
+
+            $this->event(new TransactionRetrying($this, $currentAttempt, $maxAttempts, $e));
 
             return;
         }
