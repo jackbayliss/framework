@@ -791,6 +791,28 @@ final class DatabaseEloquentIntegrationTest extends TestCase
         $this->assertSame('taylorotwell@gmail.com', EloquentTestReplicatedUser::onWriteConnection()->find(1)->email);
     }
 
+    public function testSyncAndToggleUsePivotsTheReplicaHasNotSeenYet(): void
+    {
+        $this->db->addConnection([
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+            'read' => ['database' => ':memory:'],
+            'write' => ['database' => ':memory:'],
+        ], 'replicated');
+
+        $connection = $this->connection('replicated');
+
+        foreach ([$connection->getPdo(), $connection->getReadPdo()] as $pdo) {
+            $pdo->exec('create table "friends" ("user_id" integer not null, "friend_id" integer not null)');
+        }
+
+        $user = new EloquentTestReplicatedUser(['id' => 1]);
+        $user->friends()->attach([1, 2]);
+
+        $this->assertSame(['attached' => [3], 'detached' => [1], 'updated' => []], $user->friends()->sync([2, 3]));
+        $this->assertSame(['attached' => [4], 'detached' => [3]], $user->friends()->toggle([3, 4]));
+    }
+
     public function testIncrementAndDecrementAreScopedToTheModelKey(): void
     {
         $counter = EloquentTestCounter::create(['foo' => 2]);
