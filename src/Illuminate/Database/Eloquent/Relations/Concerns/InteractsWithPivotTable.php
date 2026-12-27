@@ -37,7 +37,7 @@ trait InteractsWithPivotTable
         // checking which of the given ID/records is in the list of current records
         // and removing all of those rows from this "intermediate" joining table.
         $detach = array_values(array_intersect(
-            $this->newPivotQuery()->pluck($this->relatedPivotKey)->all(),
+            $this->newPivotQuery()->useWritePdo()->pluck($this->relatedPivotKey)->all(),
             array_keys($records)
         ));
 
@@ -586,6 +586,7 @@ trait InteractsWithPivotTable
             ->when(! is_null($ids), fn ($query) => $query->whereIn(
                 $this->getQualifiedRelatedPivotKeyName(), $this->parseIds($ids)
             ))
+            ->useWritePdo()
             ->get()
             ->map(function ($record) {
                 $class = $this->using ?: Pivot::class;
