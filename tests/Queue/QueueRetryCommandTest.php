@@ -20,6 +20,7 @@ use Illuminate\Support\LazyCollection;
 use JMac\Testing\Double;
 use JMac\Testing\Integrations\PHPUnit\VerifiesDoubles;
 use JMac\Testing\Matching\Argument;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use stdClass;
@@ -119,6 +120,21 @@ final class QueueRetryCommandTest extends TestCase
 
         $this->assertStringContainsString('Unable to find failed jobs for queue [emails].', $output);
         $this->assertStringContainsString('No retryable jobs found.', $output);
+    }
+
+    #[TestWith(['App\\Jobs\\RefundPayment'])]
+    #[TestWith(['RefundPayment'])]
+    public function testRetriesJobsForTheSpecifiedJobClass($job)
+    {
+        $failer = Double::for(FailedJobProviderInterface::class);
+
+        $failer->expects('all')->returns([
+            (object) ['id' => '1', 'payload' => '{"displayName":"App\\\\Jobs\\\\RefundPayment"}'],
+            (object) ['id' => '2', 'payload' => '{"displayName":"App\\\\Jobs\\\\SendInvoice"}'],
+        ]);
+        $failer->expects('find')->with('1');
+
+        $this->runRetryCommand(['--job' => $job], $failer, []);
     }
 
     public function testRetriesJobsWithinTheGivenIdRange()

@@ -10,6 +10,7 @@ use Illuminate\Events\CallQueuedListener;
 use Illuminate\Queue\Attributes\ReadsQueueAttributes;
 use Illuminate\Queue\Attributes\RetryFor;
 use Illuminate\Queue\Events\JobRetryRequested;
+use Illuminate\Queue\Jobs\InspectedJob;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Enumerable;
@@ -35,6 +36,7 @@ class RetryCommand extends Command
     protected $signature = 'queue:retry
                             {id?* : The ID of the failed job or "all" to retry all jobs}
                             {--queue= : Retry all of the failed jobs for the specified queue}
+                            {--job= : Retry all of the failed jobs for the specified job class}
                             {--range=* : Range of job IDs (numeric) to be retried (e.g. 1-5)}';
 
     /**
@@ -97,6 +99,10 @@ class RetryCommand extends Command
     {
         $ids = (array) $this->argument('id');
 
+        if ($job = $this->option('job')) {
+            return $this->getJobIdsByJob($job);
+        }
+
         if (count($ids) === 1 && $ids[0] === 'all') {
             $failer = $this->laravel['queue.failer'];
 
@@ -135,6 +141,31 @@ class RetryCommand extends Command
 
         if (count($ids) === 0) {
             $this->components->error("Unable to find failed jobs for queue [{$queue}].");
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Get the job IDs by job class, if applicable.
+     *
+     * @param  string  $job
+     * @return array
+     */
+    protected function getJobIdsByJob($job)
+    {
+        $ids = (new Collection($this->laravel['queue.failer']->all()))
+            ->when($this->option('queue'), fn ($jobs, $queue) => $jobs->where('queue', $queue))
+            ->filter(function ($failed) use ($job): bool {
+                $name = InspectedJob::fromPayload($failed->payload)->name;
+
+                return $name === $job || class_basename($name) === $job;
+            })
+            ->pluck('id')
+            ->all();
+
+        if (count($ids) === 0) {
+            $this->components->error("Unable to find failed jobs for job [{$job}].");
         }
 
         return $ids;
